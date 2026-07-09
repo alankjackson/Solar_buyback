@@ -1,0 +1,198 @@
+---
+title: "Analyze ERCOT"
+author: "Alan Jackson"
+format: html
+---
+
+This is a pointless change
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(gt)
+
+#     path
+path <- "/home/ajackson/Dropbox/Rprojects/Solar_buyback/"
+# outpath <- "/home/ajackson/Dropbox/Rprojects/Curated_Data_Files/Weather/"
+
+#   Create a theme for putting copyright on plots
+
+theme_with_copyright <- function(base_size = 11, base_family = "", ...) {
+  theme_minimal(base_size = base_size, base_family = base_family, ...) +
+    theme(plot.caption = element_text(hjust = 1, size = rel(0.8), color = "gray50"))
+}
+
+# Set the default theme for all subsequent plots
+theme_set(theme_with_copyright())
+
+# Set up gt theme
+
+gt_theme <- function(gt_tbl) {
+  gt_tbl %>% 
+  tab_style(
+    style = cell_text(style = "italic", size = 10), # Style the text itself
+    locations = cells_source_notes() # Target the entire source note area
+  ) %>% 
+  tab_source_note(source_note = md("Copyright &copy; 2026 Alan Jackson, Adelie Resources LLC"))
+}
+
+```
+
+##    Read in data
+
+```{r, read in data} 
+#| echo: FALSE 
+#| warning: FALSE
+
+df <- readxl::read_xlsx(paste0(path, "historic-solar-buyback-rates-060122-to-063023-octopus-energy.xlsx")) %>% 
+  mutate(
+    DateTime=ymd_hm(paste(Date, `HH:MM`)),
+    EndDateTime=ymd_hms(DeliveryDt15min),
+    Date=date(DateTime)
+  ) %>% 
+  select(Date, DateTime, LZ_HOUSTON)
+
+```
+
+
+```{r, make a distribution plot}
+#| echo: FALSE
+#| warning: FALSE
+
+df |> 
+  filter(LZ_HOUSTON>0.001) |> 
+  ggplot(aes(x=LZ_HOUSTON)) +
+  geom_histogram() +
+  scale_y_log10(trans = "pseudo_log")
+
+```
+
+What about looking only at data where the price is > 12.5 cents
+
+```{r, look for good payback data}
+#| echo: FALSE
+#| warning: FALSE
+
+df |> 
+  filter(LZ_HOUSTON > 12.5) |> 
+  ggplot(aes(x=LZ_HOUSTON)) +
+  geom_histogram() +
+  scale_y_log10(trans = "pseudo_log")
+
+
+```
+
+How about time of day > 12.5 cents?
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+df |> 
+  filter(LZ_HOUSTON > 12.5) |> 
+  mutate(ToD=as.POSIXct(hms::as_hms(DateTime))) |> 
+  group_by(ToD) |> 
+    summarise(Hits=n()) |> 
+  ggplot(aes(x=ToD, y=Hits)) +
+  scale_x_datetime(breaks = scales::breaks_pretty(n = 12)) +
+  geom_col()
+
+
+```
+
+
+How about day of year for hits? Or let's do week...
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+df |> 
+  filter(LZ_HOUSTON > 12.5) |> 
+  mutate(Week=floor_date(DateTime, unit = "week")) |> 
+  group_by(Week) |> 
+    summarise(Hits=n()) |> 
+  ggplot(aes(x=Week, y=Hits)) + 
+  geom_col()
+
+
+```
+
+Read in temperature data
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+Temp <- read_csv(paste0(path, "4332704.csv")) |> 
+  select(Date=DATE, Tmax=TMAX, Tmin=TMIN) |> 
+  mutate(Date=ymd(Date))
+
+
+```
+
+
+Plot temperature and electricity price
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+foo <- left_join(df, Temp, by="Date")
+
+foo |> 
+  ggplot(aes(y=LZ_HOUSTON, x=Tmax)) +
+  geom_point() +
+  scale_x_continuous(breaks = scales::breaks_pretty(n = 10),
+                     labels = ~ paste0(.x, "\u00B0"))  +
+  scale_y_continuous(labels = scales::label_dollar()) +
+  labs(title="2022-2023 ERCOT Price vs. Max Temperature",
+       x="Maximum Temperature (F)"
+  )
+
+
+```
+
+
+w look at times when the price goes negative
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+df |> 
+  filter(LZ_HOUSTON <0) |> 
+  mutate(ToD=as.POSIXct(hms::as_hms(DateTime))) |> 
+  group_by(ToD) |> 
+    summarise(Hits=n()) |> 
+  ggplot(aes(x=ToD, y=Hits)) +
+  scale_x_datetime(breaks = scales::breaks_pretty(n = 12)) +
+  geom_col()
+
+
+
+
+```
+
+
+
+
+
+```{r}
+#| echo: FALSE
+#| warning: FALSE
+
+
+df |> 
+  filter(LZ_HOUSTON <0) |> 
+  mutate(Week=floor_date(DateTime, unit = "week")) |> 
+  group_by(Week) |> 
+    summarise(Hits=n()) |> 
+  ggplot(aes(x=Week, y=Hits)) + 
+  scale_x_datetime(breaks = scales::breaks_pretty(n = 12)) +
+  geom_col()
+
+
+
+```
+
